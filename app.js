@@ -1,76 +1,97 @@
-const express = require('express')
-const app = express()
-const mongoose = require('mongoose')
-const Listing =  require('./models/listing')
-const path = require('path')
-const methodOverride = require('method-override')
-const ejsMate = require('ejs-mate')
-
-app.use(methodOverride('_method'))
-app.use(express.static(path.join(__dirname,'/public')))
-app.set('view engine','ejs')
-app.set('views',path.join(__dirname,'views'))
-app.engine('ejs', ejsMate)
-
-app.use(express.urlencoded({extended:true}))
-
-const MONGO_URL = "mongodb://127.0.0.1:27017/wanderlust"
+const express = require("express");
+const app = express();
+const mongoose = require("mongoose");
+const Listing = require("./models/listing");
+const path = require("path");
+const methodOverride = require("method-override");
+const ejsMate = require("ejs-mate");
+const wrapAsync = require('./utils/wrapAsync')
+app.use(methodOverride("_method"));
+app.use(express.static(path.join(__dirname, "/public")));
+app.set("view engine", "ejs");
+app.set("views", path.join(__dirname, "views"));
+app.engine("ejs", ejsMate);
+const ExpressError = require('./utils/ExpressError.js')
+app.use(express.urlencoded({ extended: true }));
+const {listingSchema} = require("./schema.js")
+const MONGO_URL = "mongodb://127.0.0.1:27017/wanderlust";
 main()
-.then(()=>{
-    console.log('Connection Successfull!')
-})
-.catch((err)=> console.log(err))
+  .then(() => {
+    console.log("Connection Successfull!");
+  })
+  .catch((err) => console.log(err));
 
 async function main() {
-   await mongoose.connect(MONGO_URL);
+  await mongoose.connect(MONGO_URL);
 }
 
-app.get('/',(req,res)=>{
-    res.send('working')
-})
+app.get("/", (req, res) => {
+  res.send("working");
+});
+const validateListing = (req,res,next)=>{
+let {error} = listingSchema.validate(req.body);
+    if(error){
+        let errMsg =  error.details.map((e)=>(e.message)).join(',')
+        throw new ExpressError(400,errMsg)
+    }
+    else{
+        next();
+    }
+}
 
-app.get('/listings', async(req,res)=>{
-    const allListing = await Listing.find({})
-    
-    res.render('listings/index.ejs',{allListing})
-})
+app.get("/listings", wrapAsync(async (req, res) => {
+  const allListing = await Listing.find({});
 
-app.get('/listings/new',(req,res)=>{
-    
-    res.render('listings/new.ejs')
-})
+  res.render("listings/index.ejs", { allListing });
+}));
 
-app.post('/listings', async(req,res)=>{
+app.get("/listings/new", (req, res) => {
+  res.render("listings/new.ejs");
+});
+
+app.post("/listings",validateListing,wrapAsync(async (req, res, next) => {
+    if(!req.body.listing){
+        throw new ExpressError(400,"Please send valid data")
+    }
     const listing = new Listing(req.body.listing);
-    await listing.save()
-    res.redirect('/listings')
-})
+    await listing.save();
+    res.redirect("/listings");
+}));
 
+app.get("/listings/:id", wrapAsync(async (req, res) => {
+  let { id } = req.params;
+  const listing = await Listing.findById(id);
+  res.render("listings/show.ejs", { listing });
+}));
 
-app.get('/listings/:id', async(req,res)=>{
-    let {id} =  req.params;
-    const listing = await Listing.findById(id)
-    res.render('listings/show.ejs',{listing})
-})
+app.get("/listings/:id/edit", wrapAsync(async (req, res) => {
+  let { id } = req.params;
+  const listing = await Listing.findById(id);
+  res.render("listings/edit.ejs", { listing });
+}));
 
-app.get('/listings/:id/edit',async (req,res)=>{
-    let {id} =  req.params;
-    const listing = await Listing.findById(id)
-    res.render('listings/edit.ejs',{listing})
-})
+app.put("/listings/:id",validateListing, wrapAsync(async (req, res) => {
 
-app.put('/listings/:id', async(req,res)=>{
-    let {id} =  req.params;
-    await Listing.findByIdAndUpdate(id,{...req.body.listing})
-    res.redirect(`/listings/${id}`)
-})
+  let { id } = req.params;
+  await Listing.findByIdAndUpdate(id, { ...req.body.listing });
+  res.redirect(`/listings/${id}`);
+}));
 
-app.delete('/listings/:id', async(req,res)=>{
-    let {id} =  req.params;
-    await Listing.findByIdAndDelete(id)
-    res.redirect(`/listings`)
-})
+app.delete("/listings/:id", wrapAsync(async (req, res) => {
+  let { id } = req.params;
+  await Listing.findByIdAndDelete(id);
+  res.redirect(`/listings`);
+}));
 
-app.listen('8080',()=>{
-    console.log('server is listening')
+app.all(/.*/,(req,res,next)=>{
+    next(new ExpressError(404,"Page Not Found!!"))
 })
+app.use((err, req, res, next) => {
+  let {statusCode=500, message="Something Went Wrong!"} = err  ;
+  res.status(statusCode).render("error.ejs",{err})
+  
+});
+
+app.listen("8080", () => {
+  console.log("server is listening");
+});
