@@ -13,11 +13,15 @@ const ExpressError = require('./utils/ExpressError.js')
 app.use(express.urlencoded({ extended: true }));
 const session = require("express-session");
 const flash = require('connect-flash')
+const passport = require('passport')
+const LocalStratergy = require('passport-local')
+const User = require('./models/user.js')
+const userRouter = require('./routes/user.js')
 
 
 const MONGO_URL = "mongodb://127.0.0.1:27017/wanderlust";
-const review = require("./routes/review.js")
-const listing = require("./routes/listing.js")
+const reviewRouter = require("./routes/review.js")
+const listingRouter = require("./routes/listing.js")
 
 main()
   .then(() => {
@@ -50,16 +54,24 @@ const sessionOptions ={
 app.use(session(sessionOptions));
 app.use(flash());
 
+app.use(passport.initialize())
+app.use(passport.session())
+passport.use(new LocalStratergy(User.authenticate()))
+passport.serializeUser(User.serializeUser());
+passport.deserializeUser(User.deserializeUser())
+
+
 
 app.use((req,res,next)=>{
   res.locals.success = req.flash('success')
   res.locals.error = req.flash('error')
+  res.locals.currentUser = req.user;
   next()
 })
 
-
-app.use('/listings/:id/reviews',review)
-app.use('/listings',listing)
+app.use('/',userRouter)
+app.use('/listings/:id/reviews',reviewRouter)
+app.use('/listings',listingRouter)
 
 
 
